@@ -2,6 +2,7 @@
 
 pub mod config;
 mod error;
+pub mod logging;
 pub mod media;
 pub mod registry;
 

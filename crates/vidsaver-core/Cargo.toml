@@ -21,6 +21,8 @@ tracing-appender.workspace = true
 workspace = true
 features = [
     "Win32_Foundation",
+    "Win32_System_Console",
+    "Win32_UI_WindowsAndMessaging",
 ]
 
 [dev-dependencies]
