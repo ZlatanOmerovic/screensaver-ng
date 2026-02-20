@@ -3,6 +3,7 @@
 //! Handles Windows screensaver flags (`/s`, `/c`, `/p`) and the
 //! windowed dev harness when launched as `.exe` without flags.
 
+mod image;
 mod multimonitor;
 mod renderer;
 mod screensaver;
