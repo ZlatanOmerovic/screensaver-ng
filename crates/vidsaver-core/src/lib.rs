@@ -1,7 +1,9 @@
 //! `VidSaver` core library: config, types, logging, and errors.
 
+pub mod config;
 mod error;
 pub mod media;
+pub mod registry;
 
 pub use error::AppError;
 
