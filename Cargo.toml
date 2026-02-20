@@ -69,3 +69,4 @@ clap = { version = "4", features = ["derive"] }
 
 # Testing
 mockall = "0.13"
+tempfile = "3"
