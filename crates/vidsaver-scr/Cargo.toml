@@ -1,0 +1,32 @@
+[package]
+name = "vidsaver-scr"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+# Single binary: runtime detection of .scr vs .exe via std::env::current_exe().
+# The .scr is produced by copying and renaming the release build output.
+#
+# This is simpler than two [[bin]] entries because:
+# - Single source file and build target — no code duplication
+# - No build script complexity or cargo aliases
+# - Standard Windows screensaver pattern (.scr files ARE renamed .exe files)
+# - Runtime filename check determines screensaver-only vs dev-harness behavior
+[[bin]]
+name = "vidsaver"
+path = "src/main.rs"
+
+[dependencies]
+vidsaver-core.workspace = true
+vidsaver-common.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+clap.workspace = true
+windows.workspace = true
+image.workspace = true
+egui.workspace = true
+eframe.workspace = true

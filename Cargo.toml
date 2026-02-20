@@ -1,6 +1,71 @@
-[package]
-name = "vidsaver"
+[workspace]
+resolver = "2"
+members = [
+    "crates/vidsaver-core",
+    "crates/vidsaver-common",
+    "crates/vidsaver-scr",
+    "crates/vidsaver-config",
+    "crates/vidsaver-downloader",
+    "crates/vidsaver-installer",
+    "crates/vidsaver-remote-cmd",
+]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.93"
 
-[dependencies]
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+unwrap_used = "warn"
+print_stdout = "warn"
+dbg_macro = "warn"
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+
+[workspace.dependencies]
+# Internal
+vidsaver-core = { path = "crates/vidsaver-core" }
+vidsaver-common = { path = "crates/vidsaver-common" }
+
+# Error handling
+thiserror = "2"
+anyhow = "1"
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Win32
+windows = "0.58"
+winreg = "0.52"
+
+# Image
+image = "0.25"
+
+# GUI
+egui = "0.29"
+eframe = "0.29"
+
+# HTTP
+reqwest = { version = "0.12", features = ["stream"] }
+
+# Database
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+# Async
+tokio = { version = "1", features = ["full"] }
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
+
+# CLI
+clap = { version = "4", features = ["derive"] }
+
+# Testing
+mockall = "0.13"
