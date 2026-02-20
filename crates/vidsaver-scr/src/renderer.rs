@@ -1,0 +1,45 @@
+//! Trait for pluggable media renderers (video, image).
+//!
+//! Implementations handle initialization, per-frame rendering,
+//! resize, and cleanup. The screensaver owns one [`Renderer`] per
+//! window and calls these methods from the Win32 message loop.
+
+use windows::Win32::Foundation::HWND;
+
+use vidsaver_core::config::Config;
+
+/// Pluggable media renderer for the screensaver window.
+///
+/// # Lifecycle
+///
+/// 1. [`init`](Self::init) — called once after the window is created.
+/// 2. [`render`](Self::render) — called on each `WM_PAINT` or timer tick.
+/// 3. [`on_resize`](Self::on_resize) — called when the window size changes.
+/// 4. [`cleanup`](Self::cleanup) — called before the window is destroyed.
+#[allow(dead_code)] // Reason: implementations added in subsequent prompts (player.rs, image.rs).
+pub trait Renderer {
+    /// Initializes the renderer for the given window and configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if initialization fails (e.g. media file
+    /// not found, codec unavailable).
+    fn init(&mut self, hwnd: HWND, config: &Config) -> anyhow::Result<()>;
+
+    /// Renders one frame to the window.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if rendering fails.
+    fn render(&self, hwnd: HWND) -> anyhow::Result<()>;
+
+    /// Handles a window resize.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resize cannot be handled.
+    fn on_resize(&mut self, width: u32, height: u32) -> anyhow::Result<()>;
+
+    /// Cleans up renderer resources before window destruction.
+    fn cleanup(&mut self);
+}
