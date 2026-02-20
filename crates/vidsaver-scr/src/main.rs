@@ -6,6 +6,7 @@
 mod image;
 mod multimonitor;
 mod overlay;
+mod preview;
 mod renderer;
 mod screensaver;
 
@@ -63,7 +64,7 @@ fn main() -> anyhow::Result<()> {
     match mode {
         RunMode::Screensaver => run_screensaver(&config, config_source),
         RunMode::Configure { parent_hwnd } => run_configure(parent_hwnd),
-        RunMode::Preview { parent_hwnd } => run_preview(parent_hwnd),
+        RunMode::Preview { parent_hwnd } => run_preview(parent_hwnd, &config, config_source),
         RunMode::DevMode => run_dev_mode(),
     }
 }
@@ -144,12 +145,12 @@ fn run_configure(_parent_hwnd: Option<isize>) -> anyhow::Result<()> {
 }
 
 /// Renders a preview into the parent HWND.
-#[allow(clippy::unnecessary_wraps)] // Reason: will create child window which can fail.
-fn run_preview(_parent_hwnd: isize) -> anyhow::Result<()> {
-    info!("preview mode not yet implemented");
-    // TODO(@human): create child window inside parent HWND, run
-    // muted looping renderer.
-    Ok(())
+fn run_preview(
+    parent_hwnd: isize,
+    config: &vidsaver_core::config::Config,
+    config_source: vidsaver_core::media::ConfigSource,
+) -> anyhow::Result<()> {
+    preview::run(parent_hwnd, config, config_source)
 }
 
 /// Runs the windowed dev harness with egui sidebar.
