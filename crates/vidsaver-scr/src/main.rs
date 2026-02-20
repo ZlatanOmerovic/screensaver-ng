@@ -61,7 +61,7 @@ fn main() -> anyhow::Result<()> {
     info!(mode = ?mode, source = %config_source, "starting VidSaver");
 
     match mode {
-        RunMode::Screensaver => run_screensaver(&config),
+        RunMode::Screensaver => run_screensaver(&config, config_source),
         RunMode::Configure { parent_hwnd } => run_configure(parent_hwnd),
         RunMode::Preview { parent_hwnd } => run_preview(parent_hwnd),
         RunMode::DevMode => run_dev_mode(),
@@ -126,9 +126,12 @@ fn is_scr_extension() -> bool {
 // ── mode implementations ────────────────────────────────────────
 
 /// Runs the fullscreen screensaver.
-fn run_screensaver(config: &vidsaver_core::config::Config) -> anyhow::Result<()> {
+fn run_screensaver(
+    config: &vidsaver_core::config::Config,
+    config_source: vidsaver_core::media::ConfigSource,
+) -> anyhow::Result<()> {
     let monitors = multimonitor::target_monitors(config.multi_monitor)?;
-    screensaver::run(&monitors)
+    screensaver::run(&monitors, config, config_source)
 }
 
 /// Launches `vidsaver-config.exe` and waits for it to exit.

@@ -3,9 +3,6 @@
 //! Supports JPEG, PNG, GIF (first frame), BMP, and WebP via the
 //! `image` crate. HEIF/HEIC support is planned via `libheif-rs`.
 
-// Items in this module are used once the screensaver wires in ImageRenderer.
-#![allow(dead_code)] // Reason: wired into screensaver in a subsequent step.
-
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
@@ -231,6 +228,11 @@ impl ImageRenderer {
             image_path: PathBuf::new(),
             image_size: (0, 0),
         }
+    }
+
+    /// Returns the native image dimensions after [`init`](Renderer::init).
+    pub fn image_size(&self) -> (u32, u32) {
+        self.image_size
     }
 }
 

@@ -4,9 +4,6 @@
 //! information (media path, format, dimensions, config source) over
 //! a dark background rectangle with white monospace text.
 
-// Reason: wired into screensaver in a subsequent step.
-#![allow(dead_code)]
-
 use windows::Win32::Foundation::{COLORREF, RECT};
 use windows::Win32::Graphics::Gdi::{
     CLIP_DEFAULT_PRECIS, CreateFontW, CreateSolidBrush, DEFAULT_QUALITY, DT_CALCRECT, DT_LEFT,
@@ -90,6 +87,7 @@ pub(crate) fn create_overlay(info: &OverlayInfo) -> anyhow::Result<OverlayState>
 }
 
 /// Updates the overlay text without recreating the font.
+#[allow(dead_code)] // Reason: called when playback state changes (video renderer).
 pub(crate) fn update_overlay_text(state: &mut OverlayState, info: &OverlayInfo) {
     state.text = info.to_string();
 }

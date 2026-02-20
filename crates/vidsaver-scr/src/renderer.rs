@@ -17,7 +17,6 @@ use vidsaver_core::config::Config;
 /// 2. [`render`](Self::render) — called on each `WM_PAINT` or timer tick.
 /// 3. [`on_resize`](Self::on_resize) — called when the window size changes.
 /// 4. [`cleanup`](Self::cleanup) — called before the window is destroyed.
-#[allow(dead_code)] // Reason: implementations added in subsequent steps (image.rs, player.rs).
 pub trait Renderer {
     /// Initializes the renderer for the given window and configuration.
     ///
