@@ -5,6 +5,7 @@
 
 mod image;
 mod multimonitor;
+mod overlay;
 mod renderer;
 mod screensaver;
 
