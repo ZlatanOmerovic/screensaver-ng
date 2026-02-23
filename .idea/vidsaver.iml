@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module type="EMPTY_MODULE" version="4">
+  <component name="NewModuleRootManager">
+    <content url="file://$MODULE_DIR$">
+      <sourceFolder url="file://$MODULE_DIR$/crates/vidsaver-common/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/vidsaver-config/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/vidsaver-core/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/vidsaver-downloader/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/vidsaver-installer/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/vidsaver-remote-cmd/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/vidsaver-scr/src" isTestSource="false" />
+      <excludeFolder url="file://$MODULE_DIR$/target" />
+    </content>
+    <orderEntry type="inheritedJdk" />
+    <orderEntry type="sourceFolder" forTests="false" />
+  </component>
+</module>
