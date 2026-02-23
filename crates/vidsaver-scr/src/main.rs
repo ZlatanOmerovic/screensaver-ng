@@ -11,6 +11,7 @@ mod preview;
 mod renderer;
 mod screensaver;
 
+use anyhow::Context;
 use clap::Parser;
 use tracing::info;
 
@@ -137,11 +138,20 @@ fn run_screensaver(
 }
 
 /// Launches `vidsaver-config.exe` and waits for it to exit.
-#[allow(clippy::unnecessary_wraps)] // Reason: will use CreateProcessW which can fail.
 fn run_configure(_parent_hwnd: Option<isize>) -> anyhow::Result<()> {
-    info!("launching config dialog");
-    // TODO(@human): launch vidsaver-config.exe via CreateProcessW,
-    // optionally parenting to the provided HWND, then WaitForSingleObject.
+    let config_exe = std::env::current_exe()?
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("cannot determine executable directory"))?
+        .join("vidsaver-config.exe");
+
+    info!(path = %config_exe.display(), "launching config dialog");
+
+    std::process::Command::new(&config_exe)
+        .spawn()
+        .with_context(|| format!("failed to launch {}", config_exe.display()))?
+        .wait()
+        .with_context(|| "failed to wait for config dialog")?;
+
     Ok(())
 }
 
