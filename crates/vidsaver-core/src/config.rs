@@ -73,6 +73,12 @@ pub struct Config {
     pub remote_server_url: Option<String>,
     /// Polling interval in seconds for the download service.
     pub poll_interval_secs: u64,
+    /// Optional path to a directory containing `libvlc.dll`.
+    ///
+    /// When set, this directory is searched first when loading VLC.
+    /// Typically points to `%APPDATA%/vidsaver/vlc/` for portable VLC.
+    #[serde(default)]
+    pub vlc_path: Option<String>,
 }
 
 impl Default for Config {
@@ -89,6 +95,7 @@ impl Default for Config {
             environment: Environment::Prod,
             remote_server_url: None,
             poll_interval_secs: 3600,
+            vlc_path: None,
         }
     }
 }
@@ -294,6 +301,7 @@ mod tests {
             environment: Environment::Dev,
             remote_server_url: Some("https://example.com/api".to_owned()),
             poll_interval_secs: 600,
+            vlc_path: Some(r"C:\vlc\portable".to_owned()),
         }
     }
 
@@ -330,6 +338,7 @@ mod tests {
         assert_eq!(config.environment, Environment::Prod);
         assert!(config.remote_server_url.is_none());
         assert_eq!(config.poll_interval_secs, 3600);
+        assert!(config.vlc_path.is_none());
         assert!(config.media_source.is_video());
     }
 

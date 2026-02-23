@@ -49,6 +49,7 @@ pub struct ConfigApp {
     environment: Environment,
     remote_server_url: Option<String>,
     poll_interval_secs: u64,
+    vlc_path: Option<String>,
 
     // UI state
     config_source: ConfigSource,
@@ -78,6 +79,7 @@ impl ConfigApp {
             environment: config.environment,
             remote_server_url: config.remote_server_url,
             poll_interval_secs: config.poll_interval_secs,
+            vlc_path: config.vlc_path,
             config_source,
             status: None,
         }
@@ -140,6 +142,7 @@ fn reconstruct_config(app: &ConfigApp) -> Config {
         environment: app.environment,
         remote_server_url: app.remote_server_url.clone(),
         poll_interval_secs: app.poll_interval_secs,
+        vlc_path: app.vlc_path.clone(),
     }
 }
 

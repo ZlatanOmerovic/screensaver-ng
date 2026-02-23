@@ -103,11 +103,13 @@ struct VlcLib {
 impl VlcLib {
     /// Loads `libvlc.dll` and resolves all required function pointers.
     ///
+    /// `vlc_path` is checked first in the DLL search order when set.
+    ///
     /// # Errors
     ///
     /// Returns an error if the DLL cannot be found or a function is missing.
-    fn load() -> anyhow::Result<Self> {
-        let module = load_vlc_library()?;
+    fn load(vlc_path: Option<&str>) -> anyhow::Result<Self> {
+        let module = load_vlc_library(vlc_path)?;
 
         // SAFETY: `module` is a valid HMODULE from `LoadLibraryW`.
         // All function pointers are transmuted from `FARPROC` which
@@ -344,8 +346,8 @@ impl Renderer for VlcPlayer {
 
         info!(path = %path.display(), "initializing VLC player");
 
-        // 1. Load libvlc.dll
-        let lib = VlcLib::load().context("failed to load libvlc")?;
+        // 1. Load libvlc.dll (check config vlc_path first).
+        let lib = VlcLib::load(config.vlc_path.as_deref()).context("failed to load libvlc")?;
 
         // 2. Create VLC instance with safety flags.
         // These flags are stable since VLC 2.x. If a future VLC
@@ -545,11 +547,19 @@ unsafe extern "C" fn vlc_end_reached_cb(_event: *const c_void, user_data: *mut c
 /// Locates and loads `libvlc.dll`.
 ///
 /// Search order:
-/// 1. Standard `LoadLibraryW` search (PATH, application dir, system dirs).
-/// 2. `LIBVLC_PATH` environment variable.
-/// 3. Standard VLC installation directories.
+/// 1. Config `vlc_path` (when provided).
+/// 2. Standard `LoadLibraryW` search (PATH, application dir, system dirs).
+/// 3. `LIBVLC_PATH` environment variable.
+/// 4. Standard VLC installation directories.
 #[allow(unsafe_code)]
-fn load_vlc_library() -> anyhow::Result<HMODULE> {
+fn load_vlc_library(vlc_path: Option<&str>) -> anyhow::Result<HMODULE> {
+    // Try config vlc_path first.
+    if let Some(dir) = vlc_path
+        && let Some(module) = try_load_from_dir(dir)
+    {
+        return Ok(module);
+    }
+
     // Try standard search (works when VLC dir is in PATH).
     if let Ok(module) = unsafe { LoadLibraryW(windows::core::w!("libvlc")) } {
         info!("loaded libvlc.dll from standard search path");

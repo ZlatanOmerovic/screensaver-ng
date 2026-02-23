@@ -130,6 +130,7 @@ mod tests {
             environment: crate::config::Environment::Dev,
             remote_server_url: Some("https://example.com".to_owned()),
             poll_interval_secs: 1800,
+            vlc_path: Some(r"C:\VLC\portable".to_owned()),
         }
     }
 

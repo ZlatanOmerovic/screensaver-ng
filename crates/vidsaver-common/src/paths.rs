@@ -100,6 +100,20 @@ impl AppPaths {
         Ok(dir)
     }
 
+    /// Returns the VLC portable directory, creating it if necessary.
+    ///
+    /// Used to store a portable VLC installation (`libvlc.dll`,
+    /// `libvlccore.dll`, `plugins/`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if directory creation fails.
+    pub fn vlc_dir(&self) -> io::Result<PathBuf> {
+        let dir = self.root.join("vlc");
+        ensure_dir(&dir)?;
+        Ok(dir)
+    }
+
     /// Returns the path to the `SQLite` database file.
     ///
     /// The parent directory is created if necessary.
@@ -192,6 +206,14 @@ mod tests {
     }
 
     #[test]
+    fn test_vlc_dir_created_on_access() {
+        let (_tmp, paths) = temp_paths();
+        let dir = paths.vlc_dir().expect("vlc_dir failed");
+        assert!(dir.is_dir());
+        assert!(dir.ends_with("vlc"));
+    }
+
+    #[test]
     fn test_all_dirs_are_under_root() {
         let (_tmp, paths) = temp_paths();
         let root = paths.root_dir().to_path_buf();
@@ -200,6 +222,7 @@ mod tests {
             paths.config_dir().expect("config"),
             paths.cache_dir().expect("cache"),
             paths.logs_dir().expect("logs"),
+            paths.vlc_dir().expect("vlc"),
         ];
         for dir in &dirs {
             assert!(dir.starts_with(&root), "{dir:?} not under {root:?}");
