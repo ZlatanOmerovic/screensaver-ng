@@ -51,7 +51,7 @@ egui = "0.29"
 eframe = "0.29"
 
 # HTTP
-reqwest = { version = "0.12", features = ["stream"] }
+reqwest = { version = "0.12", features = ["json", "stream"] }
 
 # Database
 rusqlite = { version = "0.32", features = ["bundled"] }
@@ -69,6 +69,9 @@ clap = { version = "4", features = ["derive"] }
 
 # File dialog
 rfd = "0.15"
+
+# Hashing
+sha2 = "0.10"
 
 # Testing
 mockall = "0.13"
