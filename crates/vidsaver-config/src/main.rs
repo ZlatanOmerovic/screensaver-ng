@@ -3,6 +3,8 @@
 //! Launches an egui window for editing all [`Config`](vidsaver_core::config::Config) fields.
 //! Saves to both JSON and Registry backends on confirmation.
 
+#![windows_subsystem = "windows"]
+
 mod app;
 
 use tracing::info;
