@@ -18,11 +18,12 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{CreateEventW, GetCurrentThreadId, INFINITE};
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DispatchMessageW,
-    EnumThreadWindows, GWLP_USERDATA, GetCursorPos, GetWindowLongPtrW, MSG,
+    EnumThreadWindows, GWLP_USERDATA, GetCursorPos, GetWindowLongPtrW, KillTimer, MSG,
     MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage, QS_ALLINPUT,
-    RegisterClassExW, SW_SHOW, SetWindowLongPtrW, ShowCursor, ShowWindow, TranslateMessage,
-    WM_CREATE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT,
-    WM_QUIT, WM_RBUTTONDOWN, WM_SIZE, WM_TIMER, WNDCLASSEXW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    RegisterClassExW, SW_SHOW, SetTimer, SetWindowLongPtrW, ShowCursor, ShowWindow,
+    TranslateMessage, WM_CREATE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_MOUSEMOVE, WM_PAINT, WM_QUIT, WM_RBUTTONDOWN, WM_SIZE, WM_TIMER, WNDCLASSEXW, WS_EX_TOPMOST,
+    WS_POPUP, WS_VISIBLE,
 };
 
 use crate::image::ImageRenderer;
@@ -38,6 +39,16 @@ use vidsaver_core::media::{ConfigSource, LoopMode, MediaSource, OverlayInfo};
 /// Small threshold to ignore jitter from high-DPI mice or
 /// vibration on the desk.
 const MOUSE_THRESHOLD: i32 = 5;
+
+/// Timer ID for periodic mouse-position polling.
+///
+/// VLC creates a DirectX child window that intercepts `WM_MOUSEMOVE`,
+/// so the screensaver's `wnd_proc` never sees mouse movement during
+/// video playback. This timer polls `GetCursorPos` as a fallback.
+const MOUSE_POLL_TIMER_ID: usize = 1;
+
+/// Interval in milliseconds for the mouse-position polling timer.
+const MOUSE_POLL_INTERVAL_MS: u32 = 200;
 
 /// Custom message: IPC reload-config event was signaled.
 ///
@@ -355,7 +366,7 @@ unsafe extern "system" fn wnd_proc(
         WM_PAINT => handle_paint(hwnd),
         WM_SIZE => handle_size(hwnd, lparam),
         WM_ERASEBKGND => LRESULT(1),
-        WM_TIMER => LRESULT(0),
+        WM_TIMER => handle_timer(hwnd),
         WM_IPC_RELOAD => handle_ipc_reload(hwnd),
         player::WM_VLC_END_REACHED => handle_vlc_end_reached(hwnd),
         WM_KEYDOWN | WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
@@ -416,6 +427,13 @@ fn handle_create(hwnd: HWND, lparam: LPARAM) -> LRESULT {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(state) as isize);
     }
 
+    // Start mouse-position polling timer. VLC's DirectX child window
+    // intercepts WM_MOUSEMOVE, so we poll GetCursorPos as a fallback.
+    // SAFETY: `SetTimer` on a valid HWND with no callback (fires WM_TIMER).
+    unsafe {
+        SetTimer(hwnd, MOUSE_POLL_TIMER_ID, MOUSE_POLL_INTERVAL_MS, None);
+    }
+
     LRESULT(0)
 }
 
@@ -426,6 +444,12 @@ fn handle_destroy(hwnd: HWND) -> LRESULT {
     let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut ScreensaverState;
 
     if !ptr.is_null() {
+        // Stop the mouse-polling timer before cleanup.
+        // SAFETY: `KillTimer` on a valid HWND with our timer ID.
+        unsafe {
+            let _ = KillTimer(hwnd, MOUSE_POLL_TIMER_ID);
+        }
+
         // SAFETY: pointer was created by `Box::into_raw` in `handle_create`.
         let mut state = unsafe { Box::from_raw(ptr) };
 
@@ -534,6 +558,37 @@ fn handle_size(hwnd: HWND, lparam: LPARAM) -> LRESULT {
 /// `WM_MOUSEMOVE`: exit if the cursor moved beyond the jitter threshold.
 #[allow(unsafe_code)]
 fn handle_mouse_move(hwnd: HWND) -> LRESULT {
+    // SAFETY: reading user-data pointer.
+    let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut ScreensaverState;
+
+    if !ptr.is_null() {
+        // SAFETY: pointer was set in `handle_create`.
+        let state = unsafe { &*ptr };
+
+        let mut point = POINT::default();
+        // SAFETY: `GetCursorPos` writes to a valid POINT.
+        unsafe {
+            let _ = GetCursorPos(&raw mut point);
+        }
+
+        if mouse_moved_beyond_threshold(state.initial_mouse, (point.x, point.y)) {
+            // SAFETY: `PostQuitMessage` has no preconditions.
+            unsafe {
+                PostQuitMessage(0);
+            }
+        }
+    }
+
+    LRESULT(0)
+}
+
+/// `WM_TIMER`: poll mouse position as a fallback for VLC mode.
+///
+/// VLC creates a DirectX child window that captures `WM_MOUSEMOVE`,
+/// so the screensaver never sees mouse movement during video playback.
+/// This timer-based approach polls `GetCursorPos` to detect movement.
+#[allow(unsafe_code)]
+fn handle_timer(hwnd: HWND) -> LRESULT {
     // SAFETY: reading user-data pointer.
     let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut ScreensaverState;
 
