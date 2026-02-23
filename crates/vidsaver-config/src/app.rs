@@ -458,7 +458,8 @@ impl eframe::App for ConfigApp {
 fn format_file_size(bytes: u64) -> String {
     let kib = bytes / 1024;
     if kib >= 1024 {
-        #[allow(clippy::cast_precision_loss)] // Reason: display only, sub-byte precision irrelevant.
+        #[allow(clippy::cast_precision_loss)]
+        // Reason: display only, sub-byte precision irrelevant.
         let mib = bytes as f64 / 1_048_576.0;
         format!("Size: {mib:.1} MB")
     } else {
