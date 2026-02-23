@@ -4,6 +4,10 @@
 //! Windows, renders the configured media scaled to fit, and runs
 //! until the parent destroys the child window.
 //!
+//! **Video behavior**: Video previews are always muted and loop
+//! infinitely, regardless of the user's screensaver config. `LibVLC`
+//! handles scaling to the small preview window internally.
+//!
 //! # Manual test procedure
 //!
 //! 1. Build the `.scr` in release mode:
@@ -15,11 +19,11 @@
 //!    Or: `rundll32 desk.cpl,InstallScreenSaver %CD%\target\release\vidsaver.scr`
 //! 3. Open **Settings → Personalization → Lock screen → Screen saver settings**.
 //! 4. Select "vidsaver" from the drop-down. The small preview area on
-//!    the monitor thumbnail should display the configured image, scaled
-//!    to fit.
-//! 5. Resize the dialog (if possible) or switch to another screensaver
+//!    the monitor thumbnail should display the configured media.
+//! 5. For video: verify it plays muted and loops in the preview area.
+//! 6. Resize the dialog (if possible) or switch to another screensaver
 //!    and back to verify `WM_SIZE` and re-creation.
-//! 6. Click "Preview" (full screen) then move the mouse to exit —
+//! 7. Click "Preview" (full screen) then move the mouse to exit —
 //!    verify preview resumes in the dialog.
 
 use std::mem::size_of;
@@ -379,7 +383,11 @@ fn handle_vlc_end_reached(hwnd: HWND) -> LRESULT {
 
 // ── helpers ──────────────────────────────────────────────────────
 
-/// Constructs the renderer and initializes it.
+/// Constructs the appropriate renderer and initializes it.
+///
+/// For video sources, the config is overridden to always mute and
+/// loop infinitely — preview is a silent ambient loop regardless
+/// of what the user configured for the full screensaver.
 fn build_renderer(hwnd: HWND, config: &Config) -> (Option<Box<dyn Renderer>>, (u32, u32)) {
     if config.media_source.is_image() {
         let mut renderer = ImageRenderer::new();
@@ -394,8 +402,10 @@ fn build_renderer(hwnd: HWND, config: &Config) -> (Option<Box<dyn Renderer>>, (u
             }
         }
     } else {
+        // Force muted + infinite loop for preview, ignoring config.
+        let preview_config = preview_video_config(config);
         let mut renderer = VlcPlayer::new();
-        match renderer.init(hwnd, config) {
+        match renderer.init(hwnd, &preview_config) {
             Ok(()) => (Some(Box::new(renderer)), (0, 0)),
             Err(e) => {
                 error!("failed to initialize preview VLC player: {e}");
@@ -405,18 +415,31 @@ fn build_renderer(hwnd: HWND, config: &Config) -> (Option<Box<dyn Renderer>>, (u
     }
 }
 
+/// Creates a config clone with video forced to mute + infinite loop.
+///
+/// Preview always plays silently on loop regardless of the user's
+/// screensaver config.
+fn preview_video_config(config: &Config) -> Config {
+    let mut preview = config.clone();
+    if let MediaSource::Video { ref path, .. } = config.media_source {
+        preview.media_source = MediaSource::Video {
+            path: path.clone(),
+            loop_mode: LoopMode::Infinite,
+            mute: true,
+        };
+    }
+    preview
+}
+
 /// Builds the overlay state from config and media dimensions.
+///
+/// Video overlay always shows "preview (loop)" with mute=true,
+/// matching the forced preview behavior.
 fn build_overlay(params: &PreviewCreateParams, image_size: (u32, u32)) -> Option<OverlayState> {
     let (playback_state, loop_count, mute) = match &params.config.media_source {
-        MediaSource::Video {
-            loop_mode, mute, ..
-        } => {
-            let state = match loop_mode {
-                LoopMode::Infinite => "preview (loop)".to_owned(),
-                LoopMode::Once => "preview (once)".to_owned(),
-                LoopMode::Count(n) => format!("preview ({n}x)"),
-            };
-            (state, Some(0_u32), Some(*mute))
+        MediaSource::Video { .. } => {
+            // Matches forced preview behavior: always muted, always looping.
+            ("preview (loop)".to_owned(), Some(0_u32), Some(true))
         }
         MediaSource::Image { .. } => ("preview".to_owned(), None, None),
     };
