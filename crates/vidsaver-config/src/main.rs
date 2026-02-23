@@ -1,6 +1,6 @@
 //! `VidSaver` configuration dialog.
 //!
-//! Launches an egui window for editing all [`Config`] fields.
+//! Launches an egui window for editing all [`Config`](vidsaver_core::config::Config) fields.
 //! Saves to both JSON and Registry backends on confirmation.
 
 mod app;

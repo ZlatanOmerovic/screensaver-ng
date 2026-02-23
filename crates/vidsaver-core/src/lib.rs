@@ -6,6 +6,7 @@ pub mod logging;
 pub mod media;
 pub mod registry;
 
+/// Unified error type for `VidSaver` operations.
 pub use error::AppError;
 
 /// Convenience result type for `VidSaver` operations.

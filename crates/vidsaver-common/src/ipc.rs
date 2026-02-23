@@ -256,4 +256,55 @@ mod tests {
             .expect("wait failed");
         assert!(!signaled, "should have timed out");
     }
+
+    #[test]
+    fn test_shutdown_signal_roundtrip() {
+        let waiter = std::thread::spawn(|| {
+            wait_for_event(IpcSignal::Shutdown, Some(Duration::from_secs(5))).expect("wait failed")
+        });
+
+        std::thread::sleep(Duration::from_millis(50));
+        signal_event(IpcSignal::Shutdown).expect("signal failed");
+
+        let signaled = waiter.join().expect("waiter panicked");
+        assert!(signaled, "shutdown event should have been signaled");
+    }
+
+    #[test]
+    fn test_full_event_name_format() {
+        let shutdown_name = IpcSignal::Shutdown.full_event_name();
+        let reload_name = IpcSignal::ReloadConfig.full_event_name();
+
+        assert!(
+            shutdown_name.starts_with("Global\\"),
+            "should have Global prefix: {shutdown_name}",
+        );
+        assert!(
+            shutdown_name.contains("Shutdown"),
+            "should contain signal name: {shutdown_name}",
+        );
+        assert!(
+            reload_name.contains("ReloadConfig"),
+            "should contain signal name: {reload_name}",
+        );
+        assert_ne!(shutdown_name, reload_name, "event names must differ");
+    }
+
+    #[test]
+    fn test_mutex_release_on_drop_allows_reacquire() {
+        let name = "test_drop_reacquire";
+        {
+            let _first = try_acquire_instance(name).expect("first acquire");
+            // _first is dropped here.
+        }
+        // After drop, we should be able to acquire again.
+        let second = try_acquire_instance(name);
+        assert!(second.is_ok(), "should reacquire after drop");
+    }
+
+    #[test]
+    fn test_signal_without_waiter_does_not_panic() {
+        // Signaling an event when nobody is waiting should succeed.
+        signal_event(IpcSignal::ReloadConfig).expect("signal should succeed");
+    }
 }

@@ -142,7 +142,7 @@ impl DownloadDb {
         Ok(db)
     }
 
-    /// Opens the database at the default [`AppPaths::db_path()`]
+    /// Opens the database at the default [`AppPaths::db_path()`](vidsaver_common::AppPaths::db_path)
     /// location.
     ///
     /// # Errors

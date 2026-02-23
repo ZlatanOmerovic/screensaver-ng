@@ -565,4 +565,263 @@ mod tests {
         assert_eq!(MediaFormat::Webp.to_string(), "WebP");
         assert_eq!(MediaFormat::Webm.to_string(), "WebM");
     }
+
+    #[test]
+    fn test_display_all_formats() {
+        let all_formats = [
+            (MediaFormat::Jpeg, "JPEG"),
+            (MediaFormat::Heif, "HEIF"),
+            (MediaFormat::Gif, "GIF"),
+            (MediaFormat::Png, "PNG"),
+            (MediaFormat::Bmp, "BMP"),
+            (MediaFormat::Webp, "WebP"),
+            (MediaFormat::Mkv, "MKV"),
+            (MediaFormat::Mp4, "MP4"),
+            (MediaFormat::Avi, "AVI"),
+            (MediaFormat::Webm, "WebM"),
+            (MediaFormat::Flv, "FLV"),
+            (MediaFormat::Mov, "MOV"),
+            (MediaFormat::Wmv, "WMV"),
+            (MediaFormat::Ts, "TS"),
+            (MediaFormat::M4v, "M4V"),
+        ];
+        for (fmt, name) in all_formats {
+            assert_eq!(fmt.to_string(), name, "Display wrong for {fmt:?}");
+        }
+    }
+
+    // --- Fixture file simulation (detect from both extension AND bytes) ---
+
+    /// Generates a minimal valid header for each format and verifies
+    /// that `detect_from_bytes` returns the expected format.
+    #[test]
+    #[allow(clippy::too_many_lines)] // Reason: data-driven test with all formats
+    fn test_fixture_detection_all_magic_formats() {
+        // (header bytes, expected format, description)
+        let fixtures: &[(&[u8], MediaFormat, &str)] = &[
+            (
+                b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR",
+                MediaFormat::Png,
+                "PNG 8-byte signature",
+            ),
+            (
+                b"\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01",
+                MediaFormat::Jpeg,
+                "JPEG JFIF",
+            ),
+            (
+                b"\xFF\xD8\xFF\xE1\x00\x00Exif\x00\x00",
+                MediaFormat::Jpeg,
+                "JPEG Exif",
+            ),
+            (
+                b"GIF89a\x01\x00\x01\x00\x80\x00",
+                MediaFormat::Gif,
+                "GIF89a 1x1",
+            ),
+            (
+                b"GIF87a\x01\x00\x01\x00\x80\x00",
+                MediaFormat::Gif,
+                "GIF87a 1x1",
+            ),
+            (
+                b"BM\x36\x00\x00\x00\x00\x00\x00\x00\x36\x00",
+                MediaFormat::Bmp,
+                "BMP header",
+            ),
+            (
+                b"RIFF\x24\x00\x00\x00WEBPVP8 ",
+                MediaFormat::Webp,
+                "WebP VP8",
+            ),
+            (
+                b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00",
+                MediaFormat::Flv,
+                "FLV version 1",
+            ),
+            (
+                b"RIFF\x00\x10\x00\x00AVI LIST",
+                MediaFormat::Avi,
+                "AVI RIFF container",
+            ),
+            (
+                b"\x1A\x45\xDF\xA3\x93\x42\x82\x88matroska",
+                MediaFormat::Mkv,
+                "Matroska EBML",
+            ),
+            (
+                b"\x47\x40\x00\x10\x00\x00\x00\x00\x00\x00\x00\x00",
+                MediaFormat::Ts,
+                "MPEG-TS sync",
+            ),
+            // ISO BMFF ftyp variants
+            (
+                b"\x00\x00\x00\x1Cftypmp42\x00\x00\x00\x00mp42",
+                MediaFormat::Mp4,
+                "MP4 mp42 brand",
+            ),
+            (
+                b"\x00\x00\x00\x1Cftypisom\x00\x00\x00\x00isom",
+                MediaFormat::Mp4,
+                "MP4 isom brand",
+            ),
+            (
+                b"\x00\x00\x00\x1Cftypavc1\x00\x00\x00\x00avc1",
+                MediaFormat::Mp4,
+                "MP4 avc1 brand",
+            ),
+            (
+                b"\x00\x00\x00\x1Cftypheic\x00\x00\x00\x00heic",
+                MediaFormat::Heif,
+                "HEIF heic brand",
+            ),
+            (
+                b"\x00\x00\x00\x1Cftypheix\x00\x00\x00\x00heix",
+                MediaFormat::Heif,
+                "HEIF heix brand",
+            ),
+            (
+                b"\x00\x00\x00\x1Cftypmif1\x00\x00\x00\x00mif1",
+                MediaFormat::Heif,
+                "HEIF mif1 brand",
+            ),
+            (
+                b"\x00\x00\x00\x1Cftypqt  \x00\x00\x00\x00qt  ",
+                MediaFormat::Mov,
+                "QuickTime qt brand",
+            ),
+            (
+                b"\x00\x00\x00\x1CftypM4V \x00\x00\x00\x00M4V ",
+                MediaFormat::M4v,
+                "M4V brand",
+            ),
+        ];
+
+        for (header, expected, desc) in fixtures {
+            let result = MediaFormat::detect_from_bytes(header);
+            assert_eq!(
+                result,
+                Some(*expected),
+                "fixture '{desc}' should detect as {expected:?}, got {result:?}",
+            );
+        }
+    }
+
+    /// Tests that writing fixture bytes to temp files and detecting
+    /// from both extension and bytes produces consistent results.
+    #[test]
+    fn test_fixture_files_extension_matches_bytes() {
+        let fixtures: &[(&str, &[u8], MediaFormat)] = &[
+            (
+                "test.png",
+                b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0d",
+                MediaFormat::Png,
+            ),
+            (
+                "test.jpg",
+                b"\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01",
+                MediaFormat::Jpeg,
+            ),
+            (
+                "test.gif",
+                b"GIF89a\x01\x00\x01\x00\x80\x00",
+                MediaFormat::Gif,
+            ),
+            (
+                "test.bmp",
+                b"BM\x36\x00\x00\x00\x00\x00\x00\x00\x36\x00",
+                MediaFormat::Bmp,
+            ),
+            (
+                "test.webp",
+                b"RIFF\x24\x00\x00\x00WEBPVP8 ",
+                MediaFormat::Webp,
+            ),
+            (
+                "test.flv",
+                b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00",
+                MediaFormat::Flv,
+            ),
+            (
+                "test.avi",
+                b"RIFF\x00\x10\x00\x00AVI LIST",
+                MediaFormat::Avi,
+            ),
+            (
+                "test.mkv",
+                b"\x1A\x45\xDF\xA3\x93\x42\x82\x88matroska",
+                MediaFormat::Mkv,
+            ),
+            (
+                "test.ts",
+                b"\x47\x40\x00\x10\x00\x00\x00\x00\x00\x00\x00\x00",
+                MediaFormat::Ts,
+            ),
+            (
+                "test.mp4",
+                b"\x00\x00\x00\x1Cftypmp42\x00\x00\x00\x00",
+                MediaFormat::Mp4,
+            ),
+            (
+                "test.mov",
+                b"\x00\x00\x00\x1Cftypqt  \x00\x00\x00\x00",
+                MediaFormat::Mov,
+            ),
+            (
+                "test.m4v",
+                b"\x00\x00\x00\x1CftypM4V \x00\x00\x00\x00",
+                MediaFormat::M4v,
+            ),
+        ];
+
+        let tmp = tempfile::tempdir().expect("tempdir");
+        for (filename, header, expected) in fixtures {
+            let path = tmp.path().join(filename);
+            std::fs::write(&path, header).expect("write fixture");
+
+            let by_ext = MediaFormat::detect_from_extension(&path);
+            let by_bytes = MediaFormat::detect_from_bytes(header);
+            assert_eq!(
+                by_ext,
+                Some(*expected),
+                "extension detection failed for {filename}",
+            );
+            assert_eq!(
+                by_bytes,
+                Some(*expected),
+                "bytes detection failed for {filename}",
+            );
+            assert_eq!(
+                by_ext, by_bytes,
+                "extension and bytes disagree for {filename}",
+            );
+        }
+    }
+
+    // --- Edge cases ---
+
+    #[test]
+    fn test_detect_bytes_exactly_four_bytes() {
+        // Minimum for any detection (4 bytes).
+        assert_eq!(
+            MediaFormat::detect_from_bytes(b"\x89PNG"),
+            Some(MediaFormat::Png),
+        );
+    }
+
+    #[test]
+    fn test_ftyp_with_unknown_brand_returns_none() {
+        let header = b"\x00\x00\x00\x18ftypXXXX\x00\x00\x00\x00";
+        assert_eq!(MediaFormat::detect_from_bytes(header), None);
+    }
+
+    #[test]
+    fn test_all_zeros_returns_none_or_ts() {
+        // All zeros: first byte is 0x00, not 0x47, so not TS.
+        // No other magic matches either.
+        let zeros = [0u8; 16];
+        let result = MediaFormat::detect_from_bytes(&zeros);
+        // Bytes 4..8 could be "ftyp" for all zeros? No, they'd be 0x00.
+        assert!(result.is_none(), "all zeros should not match: {result:?}",);
+    }
 }

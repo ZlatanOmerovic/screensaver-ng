@@ -173,4 +173,86 @@ mod tests {
             other => panic!("expected Win32 variant, got: {other:?}"),
         }
     }
+
+    // --- Error chain informativeness ---
+
+    #[test]
+    fn test_error_messages_are_informative_and_distinct() {
+        let errors: Vec<AppError> = vec![
+            AppError::Win32 {
+                context: "CreateWindowExW".into(),
+                hresult: 0x8007_0005,
+            },
+            AppError::Vlc("failed to initialize libvlc".into()),
+            AppError::Config("missing field 'media_source'".into()),
+            AppError::MediaNotFound {
+                path: PathBuf::from(r"C:\videos\missing.mp4"),
+            },
+            AppError::Download("connection reset by peer".into()),
+            std::io::Error::new(std::io::ErrorKind::PermissionDenied, "access denied").into(),
+        ];
+
+        // Every error should produce a non-empty, unique message.
+        let messages: Vec<String> = errors.iter().map(ToString::to_string).collect();
+        for msg in &messages {
+            assert!(!msg.is_empty(), "error message should not be empty");
+            assert!(msg.len() > 5, "error message too terse: {msg}");
+        }
+
+        // All messages should be distinct.
+        let mut unique = messages.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(
+            unique.len(),
+            messages.len(),
+            "error messages should be distinct",
+        );
+    }
+
+    #[test]
+    fn test_win32_error_includes_operation_context() {
+        let err = AppError::win32_hresult("RegisterClassExW", 0x8007_0057);
+        let msg = err.to_string();
+        assert!(
+            msg.contains("RegisterClassExW"),
+            "should name the failed operation: {msg}",
+        );
+        assert!(msg.contains("HRESULT"), "should mention HRESULT: {msg}",);
+        assert!(msg.contains("80070057"), "should show hex code: {msg}",);
+    }
+
+    #[test]
+    fn test_media_not_found_shows_full_path() {
+        let path = PathBuf::from(r"C:\Users\test\Videos\holiday\clip.mp4");
+        let err = AppError::MediaNotFound { path };
+        let msg = err.to_string();
+        assert!(msg.contains("clip.mp4"), "should contain filename: {msg}");
+        assert!(
+            msg.contains("Videos"),
+            "should contain path components: {msg}",
+        );
+    }
+
+    #[test]
+    fn test_io_error_preserves_original_message() {
+        let io_err = std::io::Error::new(std::io::ErrorKind::NotFound, "config.json not found");
+        let app_err: AppError = io_err.into();
+        let msg = app_err.to_string();
+        assert!(
+            msg.contains("config.json not found"),
+            "should preserve original message: {msg}",
+        );
+    }
+
+    #[test]
+    fn test_download_error_includes_reason() {
+        let err = AppError::Download("HTTP 503: service unavailable".into());
+        let msg = err.to_string();
+        assert!(msg.contains("503"), "should include status code: {msg}",);
+        assert!(
+            msg.contains("download"),
+            "should mention download context: {msg}",
+        );
+    }
 }

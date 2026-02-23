@@ -482,4 +482,101 @@ mod tests {
 
         assert!(json_path.exists());
     }
+
+    // --- Full fallback chain (end-to-end) ---
+
+    #[test]
+    fn test_full_fallback_chain_json_then_registry_then_default() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let json_path = tmp.path().join("config.json");
+        let (reg_key, _guard) = test_registry_key("full_chain");
+
+        let json_config = Config {
+            log_level: "trace".to_owned(),
+            poll_interval_secs: 111,
+            ..Config::default()
+        };
+        let reg_config = Config {
+            log_level: "error".to_owned(),
+            poll_interval_secs: 222,
+            ..Config::default()
+        };
+
+        // Both backends present → JSON wins.
+        json_config.save_json_to(&json_path).expect("save json");
+        reg_config.save_registry_to(&reg_key).expect("save reg");
+        let (loaded, source) = Config::load_from(&json_path, &reg_key).expect("load");
+        assert_eq!(source, ConfigSource::Json);
+        assert_eq!(loaded.log_level, "trace");
+        assert_eq!(loaded.poll_interval_secs, 111);
+
+        // Remove JSON → registry wins.
+        std::fs::remove_file(&json_path).expect("remove json");
+        let (loaded, source) = Config::load_from(&json_path, &reg_key).expect("load");
+        assert_eq!(source, ConfigSource::Registry);
+        assert_eq!(loaded.log_level, "error");
+        assert_eq!(loaded.poll_interval_secs, 222);
+
+        // Remove registry → default wins.
+        crate::registry::delete_key(&reg_key);
+        let (loaded, source) = Config::load_from(&json_path, &reg_key).expect("load");
+        assert_eq!(source, ConfigSource::Default);
+        assert_eq!(loaded, Config::default());
+    }
+
+    #[test]
+    fn test_save_to_then_load_from_roundtrip() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let json_path = tmp.path().join("config.json");
+        let (reg_key, _guard) = test_registry_key("save_load_roundtrip");
+
+        let config = sample_config();
+        config.save_to(&json_path, &reg_key).expect("save_to");
+
+        // Loading should pick JSON.
+        let (loaded, source) = Config::load_from(&json_path, &reg_key).expect("load");
+        assert_eq!(source, ConfigSource::Json);
+        assert_eq!(loaded, config);
+
+        // Remove JSON → registry has identical config.
+        std::fs::remove_file(&json_path).expect("remove");
+        let (loaded, source) = Config::load_from(&json_path, &reg_key).expect("load");
+        assert_eq!(source, ConfigSource::Registry);
+        assert_eq!(loaded, config);
+    }
+
+    #[test]
+    fn test_corrupted_json_then_corrupted_registry_falls_back_to_default() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let json_path = tmp.path().join("config.json");
+        let (reg_key, _guard) = test_registry_key("both_corrupt");
+
+        // Write garbage to JSON file.
+        std::fs::write(&json_path, "{{{{not valid json").expect("write");
+
+        // Don't write to registry → key doesn't exist → default.
+        let (loaded, source) = Config::load_from(&json_path, &reg_key).expect("load");
+        assert_eq!(source, ConfigSource::Default);
+        assert_eq!(loaded, Config::default());
+    }
+
+    #[test]
+    fn test_image_config_roundtrip() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let json_path = tmp.path().join("config.json");
+        let (reg_key, _guard) = test_registry_key("image_roundtrip");
+
+        let config = Config {
+            media_source: MediaSource::Image {
+                path: PathBuf::from(r"C:\wallpapers\sunset.jpg"),
+            },
+            ..Config::default()
+        };
+
+        config.save_to(&json_path, &reg_key).expect("save");
+        let (loaded, source) = Config::load_from(&json_path, &reg_key).expect("load");
+        assert_eq!(source, ConfigSource::Json);
+        assert_eq!(loaded.media_source, config.media_source);
+        assert!(loaded.media_source.is_image());
+    }
 }

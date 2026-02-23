@@ -359,4 +359,120 @@ mod tests {
         assert_eq!(id, first_id);
         assert_eq!(offset, 500);
     }
+
+    // ── Full lifecycle: start → interrupt → resume → complete → hash ──
+
+    /// Tests the full download lifecycle: upsert → chunked write →
+    /// hash verification, exercising the same code paths as
+    /// `download_chunked` without requiring a real HTTP server.
+    #[tokio::test]
+    async fn test_download_lifecycle_upsert_write_verify() {
+        use crate::db::DownloadDb;
+        use sha2::{Digest, Sha256};
+
+        let test_data: Vec<u8> = (0..=255u8).cycle().take(4096).collect();
+        let expected_hash = format!("sha256:{:x}", Sha256::digest(&test_data));
+
+        let db = DownloadDb::open_memory().expect("db");
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let dest = tmp.path().join("lifecycle.bin");
+        let url = "https://example.com/lifecycle.bin";
+
+        // Step 1: upsert creates a new record at offset 0.
+        let (row_id, resume_offset) =
+            upsert_download(&db, url, Some(&expected_hash), 4096, &dest).expect("upsert");
+        assert_eq!(resume_offset, 0, "fresh download starts at 0");
+
+        // Step 2: open file and write data in two chunks (simulating
+        // the chunked download loop).
+        let mut file = open_or_create(&dest, 0).await.expect("open");
+        tokio::io::AsyncWriteExt::write_all(&mut file, &test_data[..2048])
+            .await
+            .expect("write chunk 1");
+        db.update_progress(row_id, 2048).expect("progress 1");
+
+        tokio::io::AsyncWriteExt::write_all(&mut file, &test_data[2048..])
+            .await
+            .expect("write chunk 2");
+        db.update_progress(row_id, 4096).expect("progress 2");
+
+        tokio::io::AsyncWriteExt::flush(&mut file)
+            .await
+            .expect("flush");
+        drop(file);
+
+        // Step 3: compute hash and verify.
+        let sha256_hex = compute_sha256(&dest).await.expect("hash");
+        verify_hash(Some(&expected_hash), &sha256_hex).expect("verify");
+
+        // Step 4: mark complete.
+        db.mark_complete(row_id, &dest.to_string_lossy())
+            .expect("complete");
+
+        // Step 5: verify the DB row reflects completion.
+        let row = db.get_by_url(url).expect("get").expect("row");
+        assert_eq!(row.status, crate::db::DownloadStatus::Complete);
+        assert_eq!(row.downloaded_bytes, 4096);
+
+        // Step 6: verify file on disk matches input.
+        let on_disk = tokio::fs::read(&dest).await.expect("read");
+        assert_eq!(on_disk, test_data);
+    }
+
+    /// Tests the resume path: partial write → upsert resumes from last offset.
+    #[tokio::test]
+    async fn test_resume_offset_via_upsert() {
+        use crate::db::DownloadDb;
+
+        let db = DownloadDb::open_memory().expect("db");
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let dest = tmp.path().join("resume.bin");
+
+        // Step 1: Insert and update progress to 512 bytes.
+        let url = "https://cdn.example.com/big.mp4";
+        let id = db
+            .insert_download(
+                url,
+                Some("sha256:abc"),
+                Some(4096),
+                Some(&dest.to_string_lossy()),
+            )
+            .expect("insert");
+        db.update_progress(id, 512).expect("progress");
+
+        // Write partial data to simulate interrupted download.
+        let partial: Vec<u8> = (0..=255u8).cycle().take(512).collect();
+        tokio::fs::write(&dest, &partial).await.expect("write");
+
+        // Step 2: upsert should return resume_offset = 512.
+        let (resume_id, resume_offset) =
+            upsert_download(&db, url, Some("sha256:abc"), 4096, &dest).expect("upsert");
+        assert_eq!(resume_id, id, "should resume same download row");
+        assert_eq!(resume_offset, 512, "should resume from byte 512");
+
+        // Step 3: open_or_create with offset should seek correctly.
+        let mut file = open_or_create(&dest, resume_offset).await.expect("open");
+        tokio::io::AsyncWriteExt::write_all(&mut file, b"RESUMED_DATA")
+            .await
+            .expect("write");
+        tokio::io::AsyncWriteExt::flush(&mut file)
+            .await
+            .expect("flush");
+        drop(file);
+
+        let contents = tokio::fs::read(&dest).await.expect("read");
+        assert_eq!(contents.len(), 512 + 12);
+        assert_eq!(&contents[512..], b"RESUMED_DATA");
+    }
+
+    /// Tests hash verification catches mismatches.
+    #[test]
+    fn test_verify_hash_mismatch_is_descriptive() {
+        let result = verify_hash(Some("sha256:expected_abc123"), "actual_def456");
+        let err = result.expect_err("should be mismatch");
+        let msg = err.to_string();
+        assert!(msg.contains("hash mismatch"), "error type: {msg}");
+        assert!(msg.contains("expected_abc123"), "missing expected: {msg}");
+        assert!(msg.contains("actual_def456"), "missing actual: {msg}");
+    }
 }

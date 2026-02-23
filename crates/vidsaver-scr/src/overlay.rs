@@ -1,6 +1,6 @@
 //! Debug overlay rendered in the bottom-left corner of the screensaver.
 //!
-//! When [`Config::debug_overlay`] is `true`, displays diagnostic
+//! When [`Config::debug_overlay`](vidsaver_core::config::Config::debug_overlay) is `true`, displays diagnostic
 //! information (media path, format, dimensions, config source) over
 //! a dark background rectangle with white monospace text.
 
