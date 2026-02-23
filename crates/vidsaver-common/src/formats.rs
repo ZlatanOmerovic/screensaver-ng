@@ -172,6 +172,41 @@ impl MediaFormat {
         None
     }
 
+    /// Returns all recognized video file extensions (lowercase).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use vidsaver_common::MediaFormat;
+    ///
+    /// let exts = MediaFormat::video_extensions();
+    /// assert!(exts.contains(&"mp4"));
+    /// assert!(exts.contains(&"mkv"));
+    /// assert!(!exts.contains(&"png"));
+    /// ```
+    pub fn video_extensions() -> &'static [&'static str] {
+        &[
+            "mkv", "mp4", "avi", "webm", "flv", "mov", "wmv", "ts", "m4v",
+        ]
+    }
+
+    /// Returns all recognized image file extensions (lowercase),
+    /// including alternate spellings (e.g. `jpeg`, `heic`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use vidsaver_common::MediaFormat;
+    ///
+    /// let exts = MediaFormat::image_extensions();
+    /// assert!(exts.contains(&"jpg"));
+    /// assert!(exts.contains(&"jpeg"));
+    /// assert!(!exts.contains(&"mp4"));
+    /// ```
+    pub fn image_extensions() -> &'static [&'static str] {
+        &["jpg", "jpeg", "heif", "heic", "gif", "png", "bmp", "webp"]
+    }
+
     /// Maps a case-insensitive extension string to a format.
     fn from_extension(ext: &str) -> Option<Self> {
         // Convert to lowercase for case-insensitive matching.
@@ -492,6 +527,32 @@ mod tests {
         for fmt in &images {
             assert!(fmt.is_image(), "{fmt:?} should be image");
             assert!(!fmt.is_video(), "{fmt:?} should not be video");
+        }
+    }
+
+    // --- Extension lists ---
+
+    #[test]
+    fn test_video_extensions_all_detected_as_video() {
+        for ext in MediaFormat::video_extensions() {
+            let path = Path::new("test").with_extension(ext);
+            let fmt = MediaFormat::detect_from_extension(&path);
+            assert!(
+                fmt.is_some_and(|f| f.is_video()),
+                "video extension {ext:?} was not detected as video",
+            );
+        }
+    }
+
+    #[test]
+    fn test_image_extensions_all_detected_as_image() {
+        for ext in MediaFormat::image_extensions() {
+            let path = Path::new("test").with_extension(ext);
+            let fmt = MediaFormat::detect_from_extension(&path);
+            assert!(
+                fmt.is_some_and(|f| f.is_image()),
+                "image extension {ext:?} was not detected as image",
+            );
         }
     }
 

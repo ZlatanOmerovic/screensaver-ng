@@ -67,6 +67,9 @@ tracing-appender = "0.2"
 # CLI
 clap = { version = "4", features = ["derive"] }
 
+# File dialog
+rfd = "0.15"
+
 # Testing
 mockall = "0.13"
 tempfile = "3"
