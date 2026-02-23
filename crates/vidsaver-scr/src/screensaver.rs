@@ -7,18 +7,22 @@
 
 use std::mem::size_of;
 
-use tracing::{error, info};
+use tracing::{error, info, warn};
+use vidsaver_common::ipc::IpcSignal;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::Graphics::Gdi::{
     BLACK_BRUSH, BeginPaint, EndPaint, FillRect, GetStockObject, HBRUSH, HDC, PAINTSTRUCT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::{CreateEventW, GetCurrentThreadId, INFINITE};
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DispatchMessageW,
-    GWLP_USERDATA, GetCursorPos, GetMessageW, GetWindowLongPtrW, MSG, PostQuitMessage,
+    EnumThreadWindows, GWLP_USERDATA, GetCursorPos, GetWindowLongPtrW, MSG,
+    MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage, QS_ALLINPUT,
     RegisterClassExW, SW_SHOW, SetWindowLongPtrW, ShowCursor, ShowWindow, TranslateMessage,
     WM_CREATE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT,
-    WM_RBUTTONDOWN, WM_SIZE, WM_TIMER, WNDCLASSEXW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    WM_QUIT, WM_RBUTTONDOWN, WM_SIZE, WM_TIMER, WNDCLASSEXW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
 use crate::image::ImageRenderer;
@@ -35,6 +39,12 @@ use vidsaver_core::media::{ConfigSource, LoopMode, MediaSource, OverlayInfo};
 /// vibration on the desk.
 const MOUSE_THRESHOLD: i32 = 5;
 
+/// Custom message: IPC reload-config event was signaled.
+///
+/// Posted to the first screensaver window from the message loop
+/// when the `ReloadConfig` named event fires.
+const WM_IPC_RELOAD: u32 = windows::Win32::UI::WindowsAndMessaging::WM_USER + 101;
+
 /// Per-window state stored via `GWLP_USERDATA`.
 struct ScreensaverState {
     /// Cursor position at window creation (screen coordinates).
@@ -47,6 +57,10 @@ struct ScreensaverState {
     debug_overlay: bool,
     /// Current window dimensions `(width, height)`.
     window_size: (u32, u32),
+    /// Current media source, used to detect changes on reload.
+    media_source: MediaSource,
+    /// Where the config was loaded from.
+    config_source: ConfigSource,
 }
 
 /// Data passed to `WM_CREATE` via `lpCreateParams`.
@@ -181,21 +195,141 @@ fn create_fullscreen_window(
 
 // ── message loop ────────────────────────────────────────────────
 
-/// Runs the Win32 message loop until `WM_QUIT`.
+/// Runs the Win32 message loop, watching for IPC events.
+///
+/// Uses `MsgWaitForMultipleObjects` to simultaneously wait for
+/// window messages and IPC named events (Shutdown, `ReloadConfig`).
 #[allow(unsafe_code)]
 fn run_message_loop() {
+    let ipc_handles = create_ipc_event_handles();
     let mut msg = MSG::default();
 
     loop {
-        // SAFETY: `GetMessageW` with valid MSG pointer.
-        let ret = unsafe { GetMessageW(&raw mut msg, None, 0, 0) };
-        if ret.0 <= 0 {
-            break;
+        // SAFETY: valid event handles and `QS_ALLINPUT` mask.
+        let result =
+            unsafe { MsgWaitForMultipleObjects(Some(&ipc_handles), false, INFINITE, QS_ALLINPUT) };
+
+        match result.0 {
+            // Shutdown event signaled.
+            0 => {
+                info!("IPC shutdown signal received");
+                // SAFETY: no preconditions.
+                unsafe { PostQuitMessage(0) };
+            }
+            // ReloadConfig event signaled.
+            1 => {
+                info!("IPC reload-config signal received");
+                dispatch_ipc_reload();
+            }
+            // Window messages available.
+            2 => {
+                if !drain_messages(&mut msg) {
+                    break;
+                }
+            }
+            other => {
+                warn!(code = other, "MsgWaitForMultipleObjects unexpected");
+                break;
+            }
         }
-        // SAFETY: `msg` is valid from `GetMessageW`.
+    }
+
+    close_ipc_handles(&ipc_handles);
+}
+
+/// Creates named event handles for IPC signals.
+///
+/// Returns `[shutdown_event, reload_event]`. Events are auto-reset
+/// and initially non-signaled.
+#[allow(unsafe_code)]
+fn create_ipc_event_handles() -> [windows::Win32::Foundation::HANDLE; 2] {
+    let shutdown_name = IpcSignal::Shutdown.full_event_name();
+    let reload_name = IpcSignal::ReloadConfig.full_event_name();
+
+    // SAFETY: valid name strings, no security attributes.
+    let shutdown = unsafe {
+        CreateEventW(
+            None,
+            false,
+            false,
+            &windows::core::HSTRING::from(&shutdown_name),
+        )
+    }
+    .expect("CreateEventW for shutdown");
+
+    let reload = unsafe {
+        CreateEventW(
+            None,
+            false,
+            false,
+            &windows::core::HSTRING::from(&reload_name),
+        )
+    }
+    .expect("CreateEventW for reload-config");
+
+    [shutdown, reload]
+}
+
+/// Closes IPC event handles.
+#[allow(unsafe_code)]
+fn close_ipc_handles(handles: &[windows::Win32::Foundation::HANDLE]) {
+    for &h in handles {
+        // SAFETY: handles were obtained from `CreateEventW`.
         unsafe {
-            let _ = TranslateMessage(&raw const msg);
-            DispatchMessageW(&raw const msg);
+            let _ = windows::Win32::Foundation::CloseHandle(h);
+        }
+    }
+}
+
+/// Dispatches `WM_IPC_RELOAD` to all screensaver windows.
+///
+/// Enumerates top-level windows of our class and posts the custom
+/// message to each one.
+#[allow(unsafe_code)]
+fn dispatch_ipc_reload() {
+    // SAFETY: `GetCurrentThreadId` has no preconditions.
+    let thread_id = unsafe { GetCurrentThreadId() };
+
+    // SAFETY: callback receives valid HWNDs belonging to our thread.
+    unsafe {
+        let _ = EnumThreadWindows(thread_id, Some(enum_post_reload), LPARAM(0));
+    }
+}
+
+/// Callback for `EnumThreadWindows`: posts `WM_IPC_RELOAD` to each window.
+///
+/// # Safety
+///
+/// Called by `EnumThreadWindows`. `hwnd` is a valid window handle
+/// owned by the current thread.
+#[allow(unsafe_code)]
+unsafe extern "system" fn enum_post_reload(
+    hwnd: HWND,
+    _lparam: LPARAM,
+) -> windows::Win32::Foundation::BOOL {
+    // SAFETY: posting to a valid HWND on our thread.
+    unsafe {
+        let _ = PostMessageW(hwnd, WM_IPC_RELOAD, WPARAM(0), LPARAM(0));
+    }
+    windows::Win32::Foundation::TRUE
+}
+
+/// Drains all pending window messages. Returns `false` on `WM_QUIT`.
+#[allow(unsafe_code)]
+fn drain_messages(msg: &mut MSG) -> bool {
+    loop {
+        // SAFETY: `PeekMessageW` with valid MSG pointer.
+        let has_msg = unsafe { PeekMessageW(msg, None, 0, 0, PM_REMOVE) };
+        if !has_msg.as_bool() {
+            return true;
+        }
+        if msg.message == WM_QUIT {
+            return false;
+        }
+        // SAFETY: `msg` is valid from `PeekMessageW`.
+        unsafe {
+            let _ = TranslateMessage(&raw const *msg);
+            DispatchMessageW(&raw const *msg);
         }
     }
 }
@@ -222,6 +356,7 @@ unsafe extern "system" fn wnd_proc(
         WM_SIZE => handle_size(hwnd, lparam),
         WM_ERASEBKGND => LRESULT(1),
         WM_TIMER => LRESULT(0),
+        WM_IPC_RELOAD => handle_ipc_reload(hwnd),
         player::WM_VLC_END_REACHED => handle_vlc_end_reached(hwnd),
         WM_KEYDOWN | WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
             // SAFETY: `PostQuitMessage` has no preconditions.
@@ -272,6 +407,8 @@ fn handle_create(hwnd: HWND, lparam: LPARAM) -> LRESULT {
         overlay: overlay_state,
         debug_overlay: params.config.debug_overlay,
         window_size: (w, h),
+        media_source: params.config.media_source.clone(),
+        config_source: params.config_source,
     });
 
     // SAFETY: storing a heap pointer in the window's user data.
@@ -429,6 +566,63 @@ fn handle_vlc_end_reached(hwnd: HWND) -> LRESULT {
     LRESULT(0)
 }
 
+/// `WM_IPC_RELOAD`: reload config and reinitialize renderer if
+/// the media source changed.
+#[allow(unsafe_code)]
+fn handle_ipc_reload(hwnd: HWND) -> LRESULT {
+    // SAFETY: reading user-data pointer.
+    let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut ScreensaverState;
+
+    if ptr.is_null() {
+        return LRESULT(0);
+    }
+
+    // SAFETY: pointer was set in `handle_create`.
+    let state = unsafe { &mut *ptr };
+
+    let Ok((new_config, new_source)) = vidsaver_core::config::Config::load() else {
+        warn!("failed to reload config, keeping current");
+        return LRESULT(0);
+    };
+
+    info!(source = %new_source, "config reloaded");
+
+    // Only reinitialize renderer if the media source changed.
+    if new_config.media_source != state.media_source {
+        info!("media source changed, reinitializing renderer");
+
+        // Clean up old renderer.
+        if let Some(renderer) = &mut state.renderer {
+            renderer.cleanup();
+        }
+
+        let (renderer, image_size) = build_renderer(hwnd, &new_config);
+        state.renderer = renderer;
+        state.media_source = new_config.media_source.clone();
+
+        // Rebuild overlay if enabled.
+        if new_config.debug_overlay {
+            let params = CreateParams {
+                config: new_config.clone(),
+                config_source: new_source,
+                monitor_name: String::new(),
+            };
+            state.overlay = build_overlay(&params, image_size);
+        }
+
+        // Trigger a repaint.
+        // SAFETY: hwnd is valid, None means entire client area.
+        unsafe {
+            let _ = InvalidateRect(hwnd, None, true);
+        }
+    }
+
+    state.debug_overlay = new_config.debug_overlay;
+    state.config_source = new_source;
+
+    LRESULT(0)
+}
+
 // ── helpers ─────────────────────────────────────────────────────
 
 /// Constructs the appropriate renderer and initializes it.
@@ -572,5 +766,27 @@ mod tests {
         // One pixel beyond — should trigger.
         assert!(mouse_moved_beyond_threshold((0, 0), (6, 0)));
         assert!(mouse_moved_beyond_threshold((0, 0), (0, 6)));
+    }
+
+    #[test]
+    fn test_wm_ipc_reload_does_not_collide_with_vlc() {
+        // WM_IPC_RELOAD and WM_VLC_END_REACHED must be distinct.
+        assert_ne!(WM_IPC_RELOAD, player::WM_VLC_END_REACHED);
+    }
+
+    #[test]
+    fn test_wm_ipc_reload_is_above_wm_user() {
+        const {
+            assert!(WM_IPC_RELOAD >= windows::Win32::UI::WindowsAndMessaging::WM_USER);
+        }
+    }
+
+    #[test]
+    fn test_create_ipc_event_handles_smoke() {
+        // Should create two valid handles without panicking.
+        let handles = create_ipc_event_handles();
+        assert!(!handles[0].is_invalid());
+        assert!(!handles[1].is_invalid());
+        close_ipc_handles(&handles);
     }
 }

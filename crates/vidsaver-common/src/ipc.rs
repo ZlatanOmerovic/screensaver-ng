@@ -28,6 +28,13 @@ impl IpcSignal {
             Self::ReloadConfig => "Event_ReloadConfig",
         }
     }
+
+    /// Returns the full kernel object name for this signal's event.
+    ///
+    /// Format: `Global\VidSaver_Event_{Shutdown|ReloadConfig}`.
+    pub fn full_event_name(self) -> String {
+        format!("{OBJECT_PREFIX}{}", self.event_name())
+    }
 }
 
 /// An owned Windows mutex handle.
