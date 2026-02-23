@@ -73,6 +73,9 @@ rfd = "0.15"
 # Hashing
 sha2 = "0.10"
 
+# Archive
+zip = "2"
+
 # Testing
 mockall = "0.13"
 tempfile = "3"

@@ -3,6 +3,7 @@
 
 mod scheduler;
 mod symlink;
+mod vlc;
 
 use std::path::{Path, PathBuf};
 
@@ -165,7 +166,58 @@ fn run_install(scr_path: &Path) -> Result<()> {
         );
     }
 
+    // Check for VLC and download if needed.
+    ensure_vlc_available()?;
+
     info!("installation complete");
+    Ok(())
+}
+
+/// Ensures VLC is available, downloading portable VLC if needed.
+///
+/// Checks the current config's `vlc_path` and standard install dirs.
+/// If VLC isn't found, downloads and extracts to `%APPDATA%/vidsaver/vlc/`
+/// and updates the config.
+fn ensure_vlc_available() -> Result<()> {
+    let (config, _source) = vidsaver_core::config::Config::load().unwrap_or_else(|_| {
+        (
+            vidsaver_core::config::Config::default(),
+            vidsaver_core::media::ConfigSource::Default,
+        )
+    });
+
+    if vlc::detect_vlc(config.vlc_path.as_deref()) {
+        info!("VLC detected — skipping download");
+        return Ok(());
+    }
+
+    info!("VLC not detected — downloading portable VLC");
+
+    let paths = vidsaver_common::AppPaths::new().context("failed to resolve app paths")?;
+    let vlc_dir = paths.vlc_dir().context("failed to create VLC directory")?;
+
+    vlc::download_and_extract_vlc(&vlc_dir).context("failed to download VLC")?;
+
+    if !vlc::vlc_dir_has_required_files(&vlc_dir) {
+        warn!("VLC extraction succeeded but required files are missing");
+        return Ok(());
+    }
+
+    // Update config with the new vlc_path.
+    let mut updated_config = config;
+    updated_config.vlc_path = Some(
+        vlc_dir
+            .to_str()
+            .context("VLC path is not valid UTF-8")?
+            .to_owned(),
+    );
+
+    if let Err(e) = updated_config.save_json() {
+        warn!("failed to save vlc_path to config: {e}");
+    } else {
+        info!(path = %vlc_dir.display(), "saved vlc_path to config");
+    }
+
     Ok(())
 }
 
@@ -254,6 +306,15 @@ fn run_status() {
         "  Admin privileges:    {}",
         if is_admin() { "yes" } else { "no" }
     );
+
+    let vlc_detected = vlc::detect_vlc(config.vlc_path.as_deref());
+    println!(
+        "  VLC detected:        {}",
+        if vlc_detected { "yes" } else { "no" }
+    );
+    if let Some(ref path) = config.vlc_path {
+        println!("  VLC path (config):   {path}");
+    }
 
     if let Ok(paths) = vidsaver_common::AppPaths::new() {
         let root = paths.root_dir();
