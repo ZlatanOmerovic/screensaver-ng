@@ -157,7 +157,7 @@ impl DownloadDb {
 
     /// Opens an in-memory database (for testing).
     #[cfg(test)]
-    fn open_memory() -> vidsaver_core::Result<Self> {
+    pub(crate) fn open_memory() -> vidsaver_core::Result<Self> {
         let conn = Connection::open_in_memory().map_err(map_sqlite)?;
         let db = Self { conn };
         db.configure_pragmas()?;
