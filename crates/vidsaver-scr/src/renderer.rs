@@ -52,4 +52,14 @@ pub trait Renderer {
     /// The screensaver posts this from its message loop in response
     /// to `WM_VLC_END_REACHED`. Default: no-op for image renderers.
     fn on_playback_ended(&mut self) {}
+
+    /// Returns `true` if the renderer manages its own painting.
+    ///
+    /// When `true`, the screensaver skips `fill_black` and GDI
+    /// rendering in `WM_PAINT`, only calling `BeginPaint`/`EndPaint`
+    /// to validate the update region. VLC uses this because it renders
+    /// directly to the HWND via DirectX.
+    fn owns_window_surface(&self) -> bool {
+        false
+    }
 }

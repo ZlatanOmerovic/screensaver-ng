@@ -463,27 +463,37 @@ fn handle_paint(hwnd: HWND) -> LRESULT {
     // SAFETY: pointer was set in `handle_create` and is valid until `WM_DESTROY`.
     let state = unsafe { &*ptr };
 
+    // If the renderer manages its own video surface (e.g. VLC via
+    // DirectX), skip GDI painting to avoid overwriting its output.
+    // We still call BeginPaint/EndPaint to validate the update region.
+    let renderer_owns_surface = state
+        .renderer
+        .as_ref()
+        .is_some_and(|r| r.owns_window_surface());
+
     let mut ps = PAINTSTRUCT::default();
     // SAFETY: `BeginPaint` on a valid HWND.
     let hdc = unsafe { BeginPaint(hwnd, &raw mut ps) };
 
-    // Fill with black first (covers letterbox areas).
-    fill_black(hdc, &ps.rcPaint);
+    if !renderer_owns_surface {
+        // Fill with black first (covers letterbox areas).
+        fill_black(hdc, &ps.rcPaint);
 
-    // Render media.
-    if let Some(renderer) = &state.renderer
-        && let Err(e) = renderer.render(hdc, &ps.rcPaint)
-    {
-        error!("render error: {e}");
-    }
+        // Render media (GDI-based renderers like ImageRenderer).
+        if let Some(renderer) = &state.renderer
+            && let Err(e) = renderer.render(hdc, &ps.rcPaint)
+        {
+            error!("render error: {e}");
+        }
 
-    // Render overlay.
-    if state.debug_overlay
-        && let Some(overlay_state) = &state.overlay
-    {
-        #[allow(clippy::cast_possible_wrap)]
-        let window_h = state.window_size.1 as i32;
-        overlay::render_overlay(hdc, overlay_state, window_h);
+        // Render overlay.
+        if state.debug_overlay
+            && let Some(overlay_state) = &state.overlay
+        {
+            #[allow(clippy::cast_possible_wrap)]
+            let window_h = state.window_size.1 as i32;
+            overlay::render_overlay(hdc, overlay_state, window_h);
+        }
     }
 
     // SAFETY: `EndPaint` matches the `BeginPaint` above.

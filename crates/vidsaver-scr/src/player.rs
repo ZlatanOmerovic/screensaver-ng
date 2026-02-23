@@ -355,6 +355,11 @@ impl Renderer for VlcPlayer {
             CString::new("--no-disable-screensaver").expect("no null bytes in flag"),
             CString::new("--no-video-title-show").expect("no null bytes in flag"),
             CString::new("--no-snapshot-preview").expect("no null bytes in flag"),
+            // Disable hardware decoding — D3D11VA fails to allocate
+            // buffers in our borderless popup window, causing
+            // get_buffer() errors. Software decoding is reliable and
+            // acceptable for a screensaver.
+            CString::new("--avcodec-hw=none").expect("no null bytes in flag"),
         ];
         let arg_ptrs: Vec<*const c_char> = args.iter().map(|a| a.as_ptr()).collect();
 
@@ -476,6 +481,10 @@ impl Renderer for VlcPlayer {
 
     fn on_playback_ended(&mut self) {
         self.handle_end_reached();
+    }
+
+    fn owns_window_surface(&self) -> bool {
+        true
     }
 }
 
