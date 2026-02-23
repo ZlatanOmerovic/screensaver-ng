@@ -3,6 +3,7 @@
 //! Handles Windows screensaver flags (`/s`, `/c`, `/p`) and the
 //! windowed dev harness when launched as `.exe` without flags.
 
+mod devmode;
 mod image;
 mod multimonitor;
 mod overlay;
@@ -58,6 +59,12 @@ fn main() -> anyhow::Result<()> {
 
     let (config, config_source) = vidsaver_core::config::Config::load()?;
 
+    // Dev mode sets up its own tracing subscriber (with a ring buffer
+    // layer for the in-app log viewer), so skip init_logging here.
+    if mode == RunMode::DevMode {
+        return devmode::run(config, config_source);
+    }
+
     vidsaver_core::logging::init_logging(&config.log_level, cli.attach_console)?;
     vidsaver_core::logging::log_system_info();
 
@@ -67,7 +74,7 @@ fn main() -> anyhow::Result<()> {
         RunMode::Screensaver => run_screensaver(&config, config_source),
         RunMode::Configure { parent_hwnd } => run_configure(parent_hwnd),
         RunMode::Preview { parent_hwnd } => run_preview(parent_hwnd, &config, config_source),
-        RunMode::DevMode => run_dev_mode(),
+        RunMode::DevMode => unreachable!(),
     }
 }
 
@@ -162,14 +169,4 @@ fn run_preview(
     config_source: vidsaver_core::media::ConfigSource,
 ) -> anyhow::Result<()> {
     preview::run(parent_hwnd, config, config_source)
-}
-
-/// Runs the windowed dev harness with egui sidebar.
-#[allow(clippy::unnecessary_wraps)] // Reason: will launch eframe which can fail.
-fn run_dev_mode() -> anyhow::Result<()> {
-    info!("dev mode not yet implemented");
-    // TODO(@human): implement windowed mode with egui sidebar
-    // (config inspector, install buttons, quick actions, media info,
-    // log viewer).
-    Ok(())
 }
