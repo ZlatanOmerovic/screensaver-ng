@@ -20,11 +20,9 @@ const SCR_FILE_NAME: &str = "vidsaver.scr";
 ///
 /// Returns an error if `%SystemRoot%` is not set.
 pub fn system32_scr_path() -> Result<PathBuf> {
-    let system_root = std::env::var("SystemRoot")
-        .context("%SystemRoot% environment variable not set")?;
-    Ok(Path::new(&system_root)
-        .join("System32")
-        .join(SCR_FILE_NAME))
+    let system_root =
+        std::env::var("SystemRoot").context("%SystemRoot% environment variable not set")?;
+    Ok(Path::new(&system_root).join("System32").join(SCR_FILE_NAME))
 }
 
 /// Creates a symlink in `System32` pointing to `source`.
@@ -97,8 +95,7 @@ pub fn remove_scr_symlink() -> Result<()> {
             // Nothing to remove.
         }
         Err(e) => {
-            return Err(e)
-                .with_context(|| format!("failed to check {}", target.display()));
+            return Err(e).with_context(|| format!("failed to check {}", target.display()));
         }
     }
 
@@ -123,9 +120,7 @@ pub fn symlink_target() -> Result<Option<PathBuf>> {
     match fs::read_link(&target) {
         Ok(path) => Ok(Some(path)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e).with_context(|| {
-            format!("failed to read symlink at {}", target.display())
-        }),
+        Err(e) => Err(e).with_context(|| format!("failed to read symlink at {}", target.display())),
     }
 }
 
