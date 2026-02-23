@@ -51,6 +51,5 @@ pub trait Renderer {
     ///
     /// The screensaver posts this from its message loop in response
     /// to `WM_VLC_END_REACHED`. Default: no-op for image renderers.
-    #[allow(dead_code)] // Reason: wired in screensaver's WM_VLC_END_REACHED handler.
     fn on_playback_ended(&mut self) {}
 }

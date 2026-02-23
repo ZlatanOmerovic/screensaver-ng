@@ -33,8 +33,6 @@
 //! from calling `SystemParametersInfo(SPI_SETSCREENSAVEACTIVE, FALSE)`.
 //! See CLAUDE.md § `LibVLC` Safety — CRITICAL.
 
-#![allow(dead_code)] // Reason: wired into screensaver in the next commit.
-
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::marker::PhantomData;
 use std::path::PathBuf;
@@ -88,7 +86,11 @@ struct VlcLib {
     player_play: unsafe extern "C" fn(*mut c_void) -> c_int,
     player_stop: unsafe extern "C" fn(*mut c_void),
     player_set_hwnd: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    #[allow(dead_code)]
+    // Reason: used by current_time_ms(), called when overlay timer updates are wired.
     player_get_time: unsafe extern "C" fn(*mut c_void) -> i64,
+    #[allow(dead_code)]
+    // Reason: used by duration_ms(), called when overlay timer updates are wired.
     player_get_length: unsafe extern "C" fn(*mut c_void) -> i64,
     // Audio
     audio_set_mute: unsafe extern "C" fn(*mut c_void, c_int),
@@ -289,7 +291,7 @@ impl VlcPlayer {
     }
 
     /// Returns the current playback time in milliseconds, or -1.
-    #[allow(unsafe_code)]
+    #[allow(dead_code, unsafe_code)] // Reason: called when overlay timer updates are wired.
     pub fn current_time_ms(&self) -> i64 {
         self.with_player(|lib, player| {
             // SAFETY: `player` is a valid `libvlc_media_player_t`.
@@ -299,7 +301,7 @@ impl VlcPlayer {
     }
 
     /// Returns the media duration in milliseconds, or -1.
-    #[allow(unsafe_code)]
+    #[allow(dead_code, unsafe_code)] // Reason: called when overlay timer updates are wired.
     pub fn duration_ms(&self) -> i64 {
         self.with_player(|lib, player| {
             // SAFETY: `player` is a valid `libvlc_media_player_t`.
@@ -309,11 +311,13 @@ impl VlcPlayer {
     }
 
     /// Returns the number of completed playback iterations.
+    #[allow(dead_code)] // Reason: called when overlay timer updates are wired.
     pub fn loop_completed(&self) -> u32 {
         self.loop_counter.completed_count()
     }
 
     /// Returns the mute state.
+    #[allow(dead_code)] // Reason: called when overlay timer updates are wired.
     pub fn is_muted(&self) -> bool {
         self.mute
     }
@@ -479,6 +483,7 @@ impl Renderer for VlcPlayer {
 
 impl VlcPlayer {
     /// Runs a closure with the lib and player pointer if both exist.
+    #[allow(dead_code)] // Reason: called by current_time_ms/duration_ms when overlay timer updates are wired.
     fn with_player<F, T>(&self, f: F) -> Option<T>
     where
         F: FnOnce(&VlcLib, *mut c_void) -> T,

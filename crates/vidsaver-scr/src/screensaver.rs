@@ -24,9 +24,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::image::ImageRenderer;
 use crate::multimonitor::MonitorInfo;
 use crate::overlay::{self, OverlayState};
+use crate::player::{self, VlcPlayer};
 use crate::renderer::Renderer;
 use vidsaver_core::config::Config;
-use vidsaver_core::media::{ConfigSource, OverlayInfo};
+use vidsaver_core::media::{ConfigSource, LoopMode, MediaSource, OverlayInfo};
 
 /// Minimum mouse movement in pixels to trigger screensaver exit.
 ///
@@ -221,6 +222,7 @@ unsafe extern "system" fn wnd_proc(
         WM_SIZE => handle_size(hwnd, lparam),
         WM_ERASEBKGND => LRESULT(1),
         WM_TIMER => LRESULT(0),
+        player::WM_VLC_END_REACHED => handle_vlc_end_reached(hwnd),
         WM_KEYDOWN | WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
             // SAFETY: `PostQuitMessage` has no preconditions.
             unsafe { PostQuitMessage(0) };
@@ -409,6 +411,24 @@ fn handle_mouse_move(hwnd: HWND) -> LRESULT {
     LRESULT(0)
 }
 
+/// `WM_VLC_END_REACHED`: forward to renderer for loop handling.
+#[allow(unsafe_code)]
+fn handle_vlc_end_reached(hwnd: HWND) -> LRESULT {
+    // SAFETY: reading user-data pointer.
+    let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut ScreensaverState;
+
+    if !ptr.is_null() {
+        // SAFETY: pointer was set in `handle_create`.
+        let state = unsafe { &mut *ptr };
+
+        if let Some(renderer) = &mut state.renderer {
+            renderer.on_playback_ended();
+        }
+    }
+
+    LRESULT(0)
+}
+
 // ── helpers ─────────────────────────────────────────────────────
 
 /// Constructs the appropriate renderer and initializes it.
@@ -429,21 +449,40 @@ fn build_renderer(hwnd: HWND, config: &Config) -> (Option<Box<dyn Renderer>>, (u
             }
         }
     } else {
-        // TODO(@human): VlcPlayer renderer for video sources.
-        info!("video renderer not yet implemented, showing black");
-        (None, (0, 0))
+        let mut renderer = VlcPlayer::new();
+        match renderer.init(hwnd, config) {
+            Ok(()) => (Some(Box::new(renderer)), (0, 0)),
+            Err(e) => {
+                error!("failed to initialize VLC player: {e}");
+                (None, (0, 0))
+            }
+        }
     }
 }
 
-/// Builds the overlay state from config and image dimensions.
+/// Builds the overlay state from config and media dimensions.
 fn build_overlay(params: &CreateParams, image_size: (u32, u32)) -> Option<OverlayState> {
+    let (playback_state, loop_count, mute) = match &params.config.media_source {
+        MediaSource::Video {
+            loop_mode, mute, ..
+        } => {
+            let state = match loop_mode {
+                LoopMode::Infinite => "playing (loop)".to_owned(),
+                LoopMode::Once => "playing (once)".to_owned(),
+                LoopMode::Count(n) => format!("playing ({n}x)"),
+            };
+            (state, Some(0_u32), Some(*mute))
+        }
+        MediaSource::Image { .. } => ("static".to_owned(), None, None),
+    };
+
     let info = OverlayInfo {
         media_path: params.config.media_source.path().clone(),
         resolution: image_size,
         fps: 0.0,
-        playback_state: "static".into(),
-        loop_count: None,
-        mute: None,
+        playback_state,
+        loop_count,
+        mute,
         config_source: params.config_source,
         monitor_info: params.monitor_name.clone(),
     };
