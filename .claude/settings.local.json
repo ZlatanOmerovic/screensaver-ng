@@ -22,7 +22,14 @@
       "WebFetch(domain:raw.githubusercontent.com)",
       "WebFetch(domain:kennykerr.ca)",
       "Bash(git status:*)",
-      "Bash(ls:*)"
+      "Bash(ls:*)",
+      "Bash(where:*)",
+      "Bash(echo:*)",
+      "Bash(cargo run:*)",
+      "Bash(reg query:*)",
+      "Bash(just:*)",
+      "Bash(chmod:*)",
+      "Bash(./build.sh:*)"
     ]
   }
 }
