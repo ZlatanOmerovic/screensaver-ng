@@ -12,7 +12,7 @@ use crate::AppError;
 use crate::config::Config;
 
 /// Default registry key path under `HKCU` for `VidSaver` configuration.
-pub(crate) const DEFAULT_KEY_PATH: &str = r"Software\VidSaver";
+pub const DEFAULT_KEY_PATH: &str = r"Software\VidSaver";
 
 /// Registry value name that stores the JSON-serialized config.
 const CONFIG_VALUE_NAME: &str = "ConfigJson";
@@ -86,9 +86,9 @@ pub fn write_config_to(config: &Config, key_path: &str) -> crate::Result<()> {
 
 /// Deletes a registry key and all its values under `HKCU`.
 ///
-/// Ignores errors if the key doesn't exist. Intended for test cleanup.
-#[cfg(test)]
-pub(crate) fn delete_key(key_path: &str) {
+/// Ignores errors if the key doesn't exist. Used during uninstall
+/// and test cleanup.
+pub fn delete_key(key_path: &str) {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let _ = hkcu.delete_subkey_all(key_path);
 }
