@@ -4,7 +4,7 @@
 mod scheduler;
 mod symlink;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
@@ -51,7 +51,10 @@ fn main() {
     let result = match cli.command {
         Command::Install { scr_path } => run_install(&scr_path),
         Command::Uninstall { clean } => run_uninstall(clean),
-        Command::Status => run_status(),
+        Command::Status => {
+            run_status();
+            Ok(())
+        }
     };
 
     if let Err(e) = result {
@@ -64,8 +67,7 @@ fn main() {
 fn init_console_tracing() {
     use tracing_subscriber::EnvFilter;
 
-    let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_target(false)
@@ -127,7 +129,7 @@ fn relaunch_elevated() -> Result<()> {
 
 /// Installs the screensaver: creates System32 symlink and optionally
 /// registers the download service in Task Scheduler.
-fn run_install(scr_path: &PathBuf) -> Result<()> {
+fn run_install(scr_path: &Path) -> Result<()> {
     if !scr_path.exists() {
         bail!("scr file not found: {}", scr_path.display());
     }
@@ -138,8 +140,7 @@ fn run_install(scr_path: &PathBuf) -> Result<()> {
     }
 
     info!("creating System32 symlink");
-    symlink::create_scr_symlink(scr_path)
-        .context("failed to create System32 symlink")?;
+    symlink::create_scr_symlink(scr_path).context("failed to create System32 symlink")?;
     info!("symlink created successfully");
 
     // Attempt to register the download service task.
@@ -170,12 +171,13 @@ fn run_install(scr_path: &PathBuf) -> Result<()> {
 
 /// Loads `poll_interval_secs` from config, falling back to the default.
 fn load_poll_interval() -> u64 {
-    vidsaver_core::config::Config::load()
-        .map(|(cfg, _source)| cfg.poll_interval_secs)
-        .unwrap_or_else(|e| {
+    match vidsaver_core::config::Config::load() {
+        Ok((cfg, _source)) => cfg.poll_interval_secs,
+        Err(e) => {
             warn!("failed to load config, using default poll interval: {e}");
             vidsaver_core::config::Config::default().poll_interval_secs
-        })
+        }
+    }
 }
 
 /// Uninstalls the screensaver: removes System32 symlink, deletes the
@@ -187,12 +189,10 @@ fn run_uninstall(clean: bool) -> Result<()> {
     }
 
     info!("removing System32 symlink");
-    symlink::remove_scr_symlink()
-        .context("failed to remove System32 symlink")?;
+    symlink::remove_scr_symlink().context("failed to remove System32 symlink")?;
 
     info!("removing scheduled task");
-    scheduler::delete_task()
-        .context("failed to delete scheduled task")?;
+    scheduler::delete_task().context("failed to delete scheduled task")?;
 
     info!("removing registry key");
     vidsaver_core::registry::delete_key(vidsaver_core::registry::DEFAULT_KEY_PATH);
@@ -202,9 +202,8 @@ fn run_uninstall(clean: bool) -> Result<()> {
         if let Ok(paths) = vidsaver_common::AppPaths::new() {
             let root = paths.root_dir();
             if root.exists() {
-                std::fs::remove_dir_all(root).with_context(|| {
-                    format!("failed to remove {}", root.display())
-                })?;
+                std::fs::remove_dir_all(root)
+                    .with_context(|| format!("failed to remove {}", root.display()))?;
                 info!("removed {}", root.display());
             }
         }
@@ -216,39 +215,51 @@ fn run_uninstall(clean: bool) -> Result<()> {
 
 /// Reports installation status without requiring elevation.
 #[allow(clippy::print_stdout)]
-fn run_status() -> Result<()> {
+fn run_status() {
     let symlink_installed = symlink::is_symlink_installed();
     let task_installed = scheduler::is_task_installed();
 
-    let (config, source) = vidsaver_core::config::Config::load()
-        .unwrap_or_else(|_| {
-            (
-                vidsaver_core::config::Config::default(),
-                vidsaver_core::media::ConfigSource::Default,
-            )
-        });
+    let (config, source) = vidsaver_core::config::Config::load().unwrap_or_else(|_| {
+        (
+            vidsaver_core::config::Config::default(),
+            vidsaver_core::media::ConfigSource::Default,
+        )
+    });
 
     println!("VidSaver installation status:");
-    println!("  Screensaver symlink: {}", if symlink_installed { "installed" } else { "not installed" });
-
-    if symlink_installed {
-        if let Ok(Some(target)) = symlink::symlink_target() {
-            println!("  Symlink target:      {}", target.display());
+    println!(
+        "  Screensaver symlink: {}",
+        if symlink_installed {
+            "installed"
+        } else {
+            "not installed"
         }
+    );
+
+    if symlink_installed && let Ok(Some(target)) = symlink::symlink_target() {
+        println!("  Symlink target:      {}", target.display());
     }
 
-    println!("  Scheduled task:      {}", if task_installed { "registered" } else { "not registered" });
+    println!(
+        "  Scheduled task:      {}",
+        if task_installed {
+            "registered"
+        } else {
+            "not registered"
+        }
+    );
     println!("  Config source:       {source}");
     println!("  Poll interval:       {}s", config.poll_interval_secs);
-    println!("  Admin privileges:    {}", if is_admin() { "yes" } else { "no" });
+    println!(
+        "  Admin privileges:    {}",
+        if is_admin() { "yes" } else { "no" }
+    );
 
     if let Ok(paths) = vidsaver_common::AppPaths::new() {
         let root = paths.root_dir();
         println!("  App data directory:  {}", root.display());
         println!("  App data exists:     {}", root.exists());
     }
-
-    Ok(())
 }
 
 #[cfg(test)]

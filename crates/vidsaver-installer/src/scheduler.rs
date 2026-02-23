@@ -12,9 +12,9 @@ use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
 use windows::Win32::System::TaskScheduler::{
-    IActionCollection, IDailyTrigger, IExecAction, ITaskFolder, ITaskService,
-    TASK_ACTION_EXEC, TASK_CREATE_OR_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN,
-    TASK_RUNLEVEL_LUA, TASK_TRIGGER_DAILY, TaskScheduler,
+    IActionCollection, IDailyTrigger, IExecAction, ITaskFolder, ITaskService, TASK_ACTION_EXEC,
+    TASK_CREATE_OR_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN, TASK_RUNLEVEL_LUA, TASK_TRIGGER_DAILY,
+    TaskScheduler,
 };
 use windows::core::{BSTR, Interface, VARIANT};
 
@@ -167,9 +167,7 @@ pub fn create_task(downloader_path: &Path, poll_interval_secs: u64) -> Result<()
             .Create(TASK_TRIGGER_DAILY)
             .context("Create trigger failed")?;
         let daily: IDailyTrigger = trigger.cast().context("cast to IDailyTrigger")?;
-        daily
-            .SetDaysInterval(1)
-            .context("SetDaysInterval failed")?;
+        daily.SetDaysInterval(1).context("SetDaysInterval failed")?;
         daily
             .SetStartBoundary(&BSTR::from(START_BOUNDARY))
             .context("SetStartBoundary failed")?;
@@ -189,8 +187,7 @@ pub fn create_task(downloader_path: &Path, poll_interval_secs: u64) -> Result<()
             .context("SetStopAtDurationEnd failed")?;
 
         // Exec action.
-        let actions: IActionCollection =
-            task_def.Actions().context("Actions failed")?;
+        let actions: IActionCollection = task_def.Actions().context("Actions failed")?;
         let action = actions
             .Create(TASK_ACTION_EXEC)
             .context("Create action failed")?;
@@ -233,7 +230,7 @@ pub fn delete_task() -> Result<()> {
         Ok(()) => Ok(()),
         Err(e) => {
             // 0x80070002 = ERROR_FILE_NOT_FOUND — task doesn't exist.
-            let not_found: i32 = 0x8007_0002u32 as i32;
+            let not_found: i32 = 0x8007_0002u32.cast_signed();
             if e.code().0 == not_found {
                 Ok(())
             } else {
@@ -273,10 +270,10 @@ pub fn format_iso8601_duration(secs: u64) -> String {
     if secs == 0 {
         return "PT0S".to_owned();
     }
-    if secs % 3600 == 0 {
+    if secs.is_multiple_of(3600) {
         return format!("PT{}H", secs / 3600);
     }
-    if secs % 60 == 0 {
+    if secs.is_multiple_of(60) {
         return format!("PT{}M", secs / 60);
     }
     format!("PT{secs}S")
