@@ -11,6 +11,7 @@ workspace = true
 vidsaver-core.workspace = true
 vidsaver-common.workspace = true
 anyhow.workspace = true
+clap.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 serde.workspace = true

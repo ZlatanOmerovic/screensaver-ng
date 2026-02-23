@@ -22,6 +22,7 @@ pub struct DownloadResult {
     /// Final file path on disk.
     pub file_path: String,
     /// SHA-256 hex digest of the downloaded file.
+    #[allow(dead_code)]
     pub sha256_hex: String,
     /// Total bytes written.
     pub total_bytes: u64,
